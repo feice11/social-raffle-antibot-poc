@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>X / Reddit 抽奖防机器人清洗 & 可审计抽样工作台</title>
+<style>
+  :root { --bg:#090d16; --card:#111827; --border:#1f2937; --text:#f8fafc; --muted:#94a3b8; --blue:#38bdf8; --green:#10b981; --red:#ef4444; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif; background:var(--bg); color:var(--text); padding:24px; }
+  .wrap { max-width:1260px; margin:0 auto; display:flex; flex-direction:column; gap:16px; }
+  .top { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:18px 24px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
+  .kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+  .kpi { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px 18px; }
+  .kl { font-size:12px; color:var(--muted); }
+  .kv { font-size:26px; font-weight:800; margin-top:5px; color:var(--blue); }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:20px; }
+  .controls { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:14px; }
+  input { background:#030712; color:#fff; border:1px solid #374151; border-radius:8px; padding:8px 12px; font-size:13px; }
+  .btn { background:#0284c7; color:#fff; border:none; border-radius:8px; padding:9px 16px; font-size:13px; font-weight:600; cursor:pointer; }
+  .btn-g { background:#059669; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th, td { text-align:left; padding:9px 10px; border-bottom:1px solid #1f2937; }
+  th { color:var(--muted); }
+  .ok { color:#34d399; font-weight:700; }
+  .bot { color:#f87171; font-weight:700; }
+  @media (max-width:800px) { .kpis { grid-template-columns:1fr 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1 style="font-size:19px;">🎯 X / Reddit 抽奖防机器人筛选 & SHA-256 可审计抽样台</h1>
+      <p style="font-size:12px;color:#94a3b8;margin-top:4px;">自动识别新号水军、异常关注比、刷屏模板文案与同秒并发聚集 · 公示可复核中奖哈希</p>
+    </div>
+    <button class="btn btn-g" onclick="runDemo()">⚡ 加载演示名单并自动抽样</button>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="kl">总参与人数</div><div class="kv" id="k-total">-</div></div>
+    <div class="kpi"><div class="kl">真实有效用户</div><div class="kv" style="color:#34d399;" id="k-real">-</div></div>
+    <div class="kpi"><div class="kl">拦截机器人/水军</div><div class="kv" style="color:#f87171;" id="k-bot">-</div></div>
+    <div class="kpi"><div class="kl">中奖校验摘要</div><div class="kv" style="font-size:12px;margin-top:12px;" id="k-digest">-</div></div>
+  </div>
+
+  <div class="card">
+    <div class="controls">
+      <label style="font-size:12px;color:#94a3b8;">中奖人数: <input id="w-cnt" type="number" value="2" style="width:70px;"></label>
+      <label style="font-size:12px;color:#94a3b8;">随机种子: <input id="w-seed" value="2026-11-28-x-giveaway-round1" style="width:240px;"></label>
+      <button class="btn" onclick="runDemo()">重新计算抽样</button>
+    </div>
+    <h3 style="font-size:14px;margin-bottom:10px;">🏆 抽中真实用户（按 SHA-256 确定性排序）</h3>
+    <table><thead><tr><th>平台</th><th>账号</th><th>注册天数</th><th>粉丝/关注</th><th>风险分</th><th>抽样证明哈希</th></tr></thead><tbody id="win-body"></tbody></table>
+  </div>
+
+  <div class="card">
+    <h3 style="font-size:14px;margin-bottom:10px;">🛡️ 全量账号反作弊审计明细</h3>
+    <table><thead><tr><th>账号</th><th>状态</th><th>风险分</th><th>拦截原因</th><th>评论内容</th></tr></thead><tbody id="all-body"></tbody></table>
+  </div>
+</div>
+
+<script>
+let cachedParticipants = [];
+async function runDemo() {
+  if (!cachedParticipants.length) {
+    const r = await fetch('/api/demo');
+    const d = await r.json();
+    cachedParticipants = d.participants;
+  }
+  const res = await fetch('/api/analyze-draw', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      participants: cachedParticipants,
+      winner_count: parseInt(document.getElementById('w-cnt').value, 10) || 2,
+      seed: document.getElementById('w-seed').value
+    })
+  });
+  const data = await res.json();
+  const a = data.analysis, dr = data.draw;
+  document.getElementById('k-total').textContent = a.total_entries;
+  document.getElementById('k-real').textContent = a.eligible_count;
+  document.getElementById('k-bot').textContent = a.bot_filtered_count;
+  document.getElementById('k-digest').textContent = dr.audit_digest.slice(0, 24) + '...';
+
+  document.getElementById('win-body').innerHTML = dr.winners.map(w => `
+    <tr><td>${w.platform}</td><td><strong>@${w.handle}</strong></td><td>${w.account_age_days}天</td><td>${w.followers}/${w.following}</td><td class="ok">${w.risk_score}</td><td><code>${w.proof_hash.slice(0, 20)}...</code></td></tr>`).join('');
+
+  document.getElementById('all-body').innerHTML = a.evaluated.map(e => `
+    <tr><td>@${e.handle}</td><td class="${e.is_bot ? 'bot' : 'ok'}">${e.is_bot ? '🚫 拦截水军' : '✅ 真实用户'}</td><td>${e.risk_score}</td><td>${e.reasons.join(' · ') || '正常'}</td><td>${e.comment_text}</td></tr>`).join('');
+}
+runDemo();
+</script>
+</body>
+</html>
